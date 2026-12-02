@@ -111,7 +111,8 @@ await runBars({
       const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
       const summary = {
         competition: 'stocks-race-24h-20261202-0400',
-        batches: state.seq + 1,
+        // On done, state.seq is the done seq: exactly the number of batches run.
+        batches: state.seq,
         core_notional_usd: 240,
         churn_buys_placed: churnDone,
         final_cash_quote_units: state.cash.toString(),
