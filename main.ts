@@ -69,23 +69,37 @@ const history = new Map<string, (bigint | null)[]>();
 for (const s of SYMBOLS) history.set(s, []);
 let churnDone = 0;
 
+/** Exact cross-multiplied comparison: does the candidate return (now/then) beat the
+ *  incumbent (bestNow/bestThen)? Ties go to the earlier symbol in code-unit order. */
+function beatsTrailing(now: bigint, then: bigint, bestNow: bigint, bestThen: bigint, symbol: string, best: string | null): boolean {
+  if (best === null) return true;
+  const lhs = now * bestThen;
+  const rhs = bestNow * then;
+  return lhs > rhs || (lhs === rhs && symbol < best);
+}
+
 /** The asset with the best trailing-lookback return as of batch k, or null. */
 function bestTrailing(state: BarsState, k: number): string | null {
   let best: string | null = null;
   let bestNow = 0n;
   let bestThen = 1n;
   for (const symbol of SYMBOLS) {
-    const closes = history.get(symbol)!;
-    const now = closes[k];
-    const then = closes[k - CHURN_LOOKBACK];
+    const closesByBar = history.get(symbol)!;
+    const now = closesByBar[k];
+    const then = closesByBar[k - CHURN_LOOKBACK];
     if (now === null || now === undefined || then === null || then === undefined || then === 0n) continue;
-    if (best === null || now * bestThen > bestNow * then || (now * bestThen === bestNow * then && symbol < best)) {
+    if (beatsTrailing(now, then, bestNow, bestThen, symbol, best)) {
       best = symbol;
       bestNow = now;
       bestThen = then;
     }
   }
   return best;
+}
+
+/** True on a bar where a churn buy is scheduled and the churn quota is not used up. */
+function churnDue(k: number): boolean {
+  return churnDone < CHURN_COUNT && k >= CHURN_START && k % CHURN_EVERY === 0;
 }
 
 await runBars({
@@ -97,7 +111,7 @@ await runBars({
         (symbol): BuyInput => ({ side: 'buy', symbol, notional_quote_units: CORE_NOTIONAL, max_slippage_bps: MAX_SLIPPAGE_BPS }),
       );
     }
-    if (churnDone < CHURN_COUNT && k >= CHURN_START && k % CHURN_EVERY === 0) {
+    if (churnDue(k)) {
       const best = bestTrailing(state, k);
       if (best !== null && state.cash >= CHURN_NOTIONAL) {
         churnDone++;
